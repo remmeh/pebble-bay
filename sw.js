@@ -1,5 +1,5 @@
-const name='pebble-bay-9',files=['./','./index.html','./style.css','./art.js','./sea.js','./sound.js','./lagoon.js','./game.js','./adventure.js','./three.js','./box.js','./round.woff2','./icon.png','./game.webmanifest']
-self.addEventListener('install',e=>e.waitUntil(caches.open(name).then(c=>c.addAll(files)).then(()=>self.skipWaiting())))
+const name='pebble-bay-10',files=['./','./index.html','./style.css','./art.js','./sea.js','./sound.js','./lagoon.js','./game.js','./adventure.js','./three.js','./box.js','./round.woff2','./icon.png','./game.webmanifest']
+self.addEventListener('install',e=>e.waitUntil(caches.open(name).then(c=>c.addAll(files.map(path=>new Request(path,{cache:'reload'})))).then(()=>self.skipWaiting())))
 self.addEventListener('activate',e=>e.waitUntil((async()=>{for(let id of await caches.keys())if(id.startsWith('pebble-bay-')&&id!==name)await caches.delete(id);await self.clients.claim()})()))
 self.addEventListener('fetch',e=>{
  const u=new URL(e.request.url)

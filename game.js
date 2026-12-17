@@ -5,14 +5,30 @@ import {lookout,haven,buddy,diveProp,scenery,shell,tilt,depth,group,ball,finish,
 import {sea} from './sea.js'
 const $=s=>document.querySelector(s),canvas=$('#bay'),{sin,cos,PI,hypot,min,max}=Math,clamp=(v,a,b)=>min(b,max(a,v))
 const key='pebble-bay-v1'
-let save={crossings:Array(5).fill(false),checkpoint:Array(5).fill(0),misses:Array(5).fill(0),bestTags:Array(5).fill(null),mix:{music:45,water:50,effects:75},look:{suit:0,mask:0,dye:0,hair:0,skin:1,pet:0},clock:0,wardRead:0,
+function newGame(){return {crossings:Array(5).fill(false),checkpoint:Array(5).fill(0),misses:Array(5).fill(0),bestTags:Array(5).fill(null),mix:{music:45,water:50,effects:75},look:{suit:0,mask:0,dye:0,hair:0,skin:1,pet:0},clock:0,wardRead:0,
  tanks:places.map(()=>({light:0,items:[[0,8,93],[1,16,95],[0,88,91],[4,72,97],[0,94,98]].map(([i,x,y])=>({i,x,y}))})),
- kids:places.map(()=>[]),genes:[0,0,0,0,0],aquatic:places.map(()=>[]),finds:[[false,false],[false,false],[false,false]],...blank(),coins:0,bag:[],seen:Array(25).fill(0),speed:0,net:0,pack:0,zone:0,volume:true,unread:false}
-try{Object.assign(save,JSON.parse(localStorage.getItem(key))||{})}catch{}
+ kids:places.map(()=>[]),genes:[0,0,0,0,0],aquatic:places.map(()=>[]),finds:[[false,false],[false,false],[false,false]],...blank(),coins:0,bag:[],seen:Array(species.length).fill(0),speed:0,net:0,pack:0,zone:0,volume:true,unread:false}}
+const save=newGame()
+let lastSaved=null,saveWarning=false
+try{lastSaved=localStorage.getItem(key);Object.assign(save,JSON.parse(lastSaved)||{})}catch{saveWarning=true}
 while(save.seen.length<species.length)save.seen.push(0)
 save.view=Math.min(save.view,save.zone)
 const quest=createAdventure(save),here=()=>places[save.view],rare=()=>save.pearls[save.view]>=here().pearls
-function persist(){try{localStorage.setItem(key,JSON.stringify(save))}catch{}}
+function persist(state=save){
+ try{
+ // A suspended window must not undo a reset or load made in another window.
+ if(localStorage.getItem(key)!==lastSaved){location.reload();return false}
+ const raw=JSON.stringify(state)
+ localStorage.setItem(key,raw)
+ lastSaved=raw;saveWarning=false
+ return true
+ }catch{
+ if(dialog.open)storageError()
+ else if(!saveWarning)say('Couldn’t save. Check device storage.')
+ saveWarning=true
+ return false
+ }
+}
 const capacity=()=>3+save.pack,total=()=>save.seen.reduce((a,b)=>a+b,0),full=()=>save.bag.length>=capacity()
 const audio=oceanSound(save),unlock=audio.begin,tune=audio.tune
 document.addEventListener('click',e=>{
@@ -358,7 +374,7 @@ function price(u){return u[3]*(1+save[u[0]])}
 function hud(){
  let z=save.view,p=here(),bag=save.bag.length
  $('#cash').textContent=save.coins;$('#load').textContent=bag+'/'+capacity()
- $('#sound').classList.toggle('off',!save.volume);$('#sound').setAttribute('aria-pressed',save.volume)
+ $('#sound').classList.toggle('off',!save.volume);$('#sound').setAttribute('aria-label',save.volume?'Settings and saved games':'Settings and saved games · Sound off')
  $('#journal').classList.toggle('ready',save.unread)
  $('#shopBtn').classList.toggle('ready',upgrades.some(u=>save[u[0]]<u[4]&&save.coins>=price(u)))
  $('#map').classList.toggle('ready',quest.done(save.zone)===5&&save.zone<4)
@@ -376,13 +392,106 @@ const dialog=$('dialog'),content=$('section')
 function modal(title){content.replaceChildren();inspect=-1;unlock();release();move=fishTarget=null;seeking=false;$('h1').textContent=title;if(!dialog.open)dialog.showModal();dialog.scrollTop=0}
 $('#close').onclick=()=>dialog.close()
 dialog.onclick=e=>{if(e.target===dialog){let r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}}
+// Manual saves are snapshots. Playing only updates the original autosave.
+const slotKey=n=>key+'-slot-'+n
+function settingsTabs(active){
+ modal('Settings')
+ tabs(['Save game','Sound'],active,[()=>saveMenu(),mixer])
+}
+function saveSummary(s){
+ return places[s.view].name+' · '+createAdventure(s).stars()+' ★ · '+s.coins+' coins'
+}
+function saveMenu(message=''){
+ settingsTabs(0)
+ add('<div class="nowPlaying">'+postcard(save.view)+'<div>Current game<small></small></div></div>')
+ $('.nowPlaying small').textContent=saveSummary(save)
+ add('<p class="saveNote" role="status"></p>')
+ $('.saveNote').textContent=message||'Your game saves automatically on this device. Keep a copy below to come back to later.'
+ if(message)$('.saveNote').classList.add('saved')
+ for(let n=1;n<=3;n++){
+ let raw
+ try{raw=localStorage.getItem(slotKey(n))}catch{return storageError()}
+ let slot=null,details='Empty'
+ if(raw!==null){
+ try{
+ const data=JSON.parse(raw)
+ const when=new Date(data.time).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+ details=saveSummary(data.state)+' · '+when
+ slot=data
+ }catch{details='Could not read this save'}
+ }
+ add('<div class="saveSlot"><span></span><div>Save '+n+'<small></small></div><button class="price"></button></div>')
+ const row=content.lastChild,b=row.querySelector('button')
+ row.querySelector('span').innerHTML=slot?postcard(slot.state.view):'<svg viewBox="0 0 48 48"><path d="M24 13v22M13 24h22" stroke="currentColor" stroke-width="6" stroke-linecap="round"/></svg>'
+ row.querySelector('small').textContent=details
+ b.textContent=raw===null?'Save here':'Manage'
+ b.setAttribute('aria-label',b.textContent+' · Save '+n)
+ b.onclick=()=>raw===null?writeSlot(n,raw):manageSlot(n,raw,slot,details)
+ }
+ action('Start over',()=>confirmSave('Start over?', 'Save a copy first if you want to come back. Starting over clears your current game but keeps your saved copies and sound settings.', 'Erase my current progress', 'Start over',()=>switchGame(newGame()),()=>saveMenu()))
+ content.lastChild.classList.add('resetGame')
+}
+function storageError(){
+ modal('Couldn’t save')
+ add('<p>Check that this browser allows storage and has space available. Keep the game open and try again.</p>')
+ action('Back to game',()=>dialog.close())
+}
+function checkSlot(n,raw){
+ if(localStorage.getItem(slotKey(n))===raw)return true
+ saveMenu('That save changed in another window. Please choose again.')
+ return false
+}
+function writeSlot(n,raw){
+ if(!persist())return
+ try{
+ if(!checkSlot(n,raw))return
+ localStorage.setItem(slotKey(n),JSON.stringify({time:Date.now(),state:save}))
+ }catch{return storageError()}
+ tune([523,659,784])
+ saveMenu('✓ Saved to slot '+n+'. Tap Manage to load it later.')
+}
+function switchGame(state){
+ // Reload to recreate the whole world, including the tank, diver, quests and timers.
+ if(persist({...state,volume:save.volume,mix:save.mix}))location.reload()
+}
+function manageSlot(n,raw,slot,details){
+ modal('Save '+n)
+ add('<p class="slotDetails"></p>')
+ $('.slotDetails').textContent=details
+ const back=()=>manageSlot(n,raw,slot,details)
+ function commit(fn){
+ try{if(checkSlot(n,raw))fn()}catch{storageError()}
+ }
+ if(slot)action('Load this game',()=>confirmSave('Load Save '+n+'?', 'You’ll return to '+places[slot.state.view].name+'. Save your current game in another slot first if you want to keep it.', 'Replace my current game', 'Load game',()=>commit(()=>switchGame(slot.state)),back))
+ action('Save here instead',()=>confirmSave('Replace Save '+n+'?', 'Your current game will take the place of this saved copy.', 'Replace Save '+n, 'Save here',()=>writeSlot(n,raw),back))
+ action('Erase this save',()=>confirmSave('Erase Save '+n+'?', 'This permanently deletes only Save '+n+'. Your current game and other saves stay safe.', 'Delete Save '+n, 'Erase save',()=>commit(()=>{
+ localStorage.removeItem(slotKey(n))
+ saveMenu('Save '+n+' is now empty.')
+ }),back))
+ content.lastChild.classList.add('resetGame')
+ action('Back to saves',()=>saveMenu())
+ content.lastChild.classList.add('backSave')
+}
+function confirmSave(title,description,check,label,apply,cancel){
+ modal(title)
+ add('<p class="slotDetails"></p><label class="confirmSave"><input type="checkbox"><span></span></label>')
+ $('.slotDetails').textContent=description
+ $('.confirmSave span').textContent=check
+ action('Cancel',cancel)
+ action(label,apply)
+ const button=content.lastChild,box=$('.confirmSave input')
+ button.classList.add('resetGame')
+ button.disabled=true
+ box.onchange=()=>button.disabled=!box.checked
+}
+
 function mixer(){
- unlock();modal('Sound')
+ settingsTabs(1)
  add('<div class="music-art"><span>♫</span><div>'+((dive||run)?'Below the waves':night()?'Moonlit tide':'Morning tide')+'<small>Now playing in '+(run?'Shark Run':dive?sites[dive-1][0]:here().name)+'</small></div><button id="master" class="price"></button></div>')
  function reflect(){
  $('#master').textContent=save.volume?'Mute all':'Sound on'
  $('.music-art small').textContent=save.volume?'Now playing in '+(run?'Shark Run':dive?sites[dive-1][0]:here().name):'All sounds muted'
- $('#sound').classList.toggle('off',!save.volume);$('#sound').setAttribute('aria-pressed',save.volume)
+ $('#sound').classList.toggle('off',!save.volume);$('#sound').setAttribute('aria-label',save.volume?'Settings and saved games':'Settings and saved games · Sound off')
  }
  $('#master').onclick=()=>{save.volume=!save.volume;audio.mix();reflect();persist();if(save.volume)tune([523,784])}
  reflect()
@@ -395,7 +504,7 @@ function mixer(){
  action('Done',()=>dialog.close())
 }
 
-$('#sound').onclick=mixer
+$('#sound').onclick=()=>saveMenu()
 function tabs(labels,active,actions){
  let bar=document.createElement('div');bar.className='tabs'
  labels.forEach((label,i)=>{let b=document.createElement('button');b.textContent=label;b.classList.toggle('sel',i===active);b.onclick=actions[i];bar.append(b)})
@@ -1078,6 +1187,7 @@ function update(dt){
  for(let i=bits.length-1;i>=0;i--){let b=bits[i];b.life-=dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;b.vz-=370*dt;place(b.m,b.x,b.y,22+b.z,5*S*min(1,b.life*3));if(b.life<=0){world.remove(b.m);recycled.push(b.m);bits.splice(i,1)}}
 }
 applyStyle();populate();resize();hud()
+if(saveWarning)say('Couldn’t read your save. Check device storage.')
 $('#timeBtn use').setAttribute('href',night()?'#moon':'#sun')
 $('#timeBtn').classList.toggle('night',night())
 
